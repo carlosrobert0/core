@@ -5700,6 +5700,57 @@ describe('Suspense', () => {
     expect(mounted).not.toHaveBeenCalled()
   })
 
+  // #16917
+  test('out-in: resolving while the leave into the fallback is running keeps the position', async () => {
+    let resolvePage!: () => void
+    const Next = {
+      async setup() {
+        await new Promise<void>(r => (resolvePage = r))
+        return () => h('div', 'next')
+      },
+    }
+    const page = shallowRef<ComponentOptions>({
+      render: () => h('div', 'first'),
+    })
+    const leaves: (() => void)[] = []
+    const App = {
+      render: () =>
+        h('div', [
+          h(
+            BaseTransition,
+            {
+              mode: 'out-in',
+              onLeave: (_: any, done: () => void) => {
+                leaves.push(done)
+              },
+            },
+            () =>
+              h(
+                Suspense,
+                { timeout: 0 },
+                { default: h(page.value), fallback: h('div', 'loading') },
+              ),
+          ),
+          h('footer', 'footer'),
+        ]),
+    }
+    const root = nodeOps.createElement('div')
+    render(h(App), root)
+
+    page.value = Next
+    await nextTick()
+    // the first page is leaving, the fallback waits for afterLeave
+    expect(leaves.length).toBe(1)
+
+    resolvePage()
+    await new Promise(r => setTimeout(r))
+    leaves[0]()
+    await nextTick()
+    expect(serializeInner(root)).toBe(
+      '<div><div>next</div><footer>footer</footer></div>',
+    )
+  })
+
   test('out-in: the leaving branch drops its afterLeave once the new branch is in', async () => {
     const mounted = vi.fn()
     const branches: VNode[] = []

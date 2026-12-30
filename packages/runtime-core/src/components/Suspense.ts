@@ -694,11 +694,7 @@ function createSuspenseBoundary(
           }
           leavingHooks.afterLeave = afterLeave
         }
-        // unmount current active tree
-        // #7966 when Suspense is wrapped in Transition, fallback may wait for
-        // afterLeave before mounting. In that window, activeBranch is still the
-        // leaving content, so avoid unmounting it again during resolve.
-        if (activeBranch && !suspense.isFallbackMountPending) {
+        if (activeBranch) {
           // if the fallback tree was mounted, it may have been moved
           // as part of a parent suspense. get the latest anchor for insertion
           // #8105 if `delayEnter` is true, it means that the mounting of
@@ -709,6 +705,9 @@ function createSuspenseBoundary(
           // (got `pendingBranch.el`).
           // Therefore, after the mounting of activeBranch is completed,
           // it is necessary to get the latest anchor.
+          // #16917 this is also needed while `activeBranch` is still leaving
+          // towards the fallback: it is removed from the DOM by the time
+          // `afterLeave` runs, so its next sibling can't be read there.
           if (
             parentNode(
               activeBranch.el ||
@@ -718,10 +717,19 @@ function createSuspenseBoundary(
             anchor = next(activeBranch)
             hasUpdatedAnchor = true
           }
-          unmount(activeBranch, parentComponent, suspense, true)
-          // clear el reference from fallback vnode to allow GC
-          if (!delayEnter && isInFallback && vnode.ssFallback) {
-            queuePostRenderEffect(() => (vnode.ssFallback!.el = null), suspense)
+          // unmount current active tree
+          // #7966 when Suspense is wrapped in Transition, fallback may wait for
+          // afterLeave before mounting. In that window, activeBranch is still
+          // the leaving content, so avoid unmounting it again during resolve.
+          if (!suspense.isFallbackMountPending) {
+            unmount(activeBranch, parentComponent, suspense, true)
+            // clear el reference from fallback vnode to allow GC
+            if (!delayEnter && isInFallback && vnode.ssFallback) {
+              queuePostRenderEffect(
+                () => (vnode.ssFallback!.el = null),
+                suspense,
+              )
+            }
           }
         }
         if (!delayEnter) {
