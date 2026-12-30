@@ -5751,6 +5751,62 @@ describe('Suspense', () => {
     )
   })
 
+  // #16917
+  test.each([0, undefined])(
+    'out-in: a sibling replaced during the leave (timeout: %s)',
+    async timeout => {
+      let resolvePage!: () => void
+      const Next = {
+        async setup() {
+          await new Promise<void>(r => (resolvePage = r))
+          return () => h('div', 'next')
+        },
+      }
+      const page = shallowRef<ComponentOptions>({
+        render: () => h('div', 'first'),
+      })
+      const leaves: (() => void)[] = []
+      const extra = ref(false)
+      const App = {
+        render: () =>
+          h('div', [
+            h(
+              BaseTransition,
+              {
+                mode: 'out-in',
+                onLeave: (_: any, done: () => void) => {
+                  leaves.push(done)
+                },
+              },
+              () =>
+                h(
+                  Suspense,
+                  { timeout },
+                  { default: h(page.value), fallback: h('div', 'loading') },
+                ),
+            ),
+            extra.value ? h('i') : null,
+            h('footer', 'footer'),
+          ]),
+      }
+      const root = nodeOps.createElement('div')
+      render(h(App), root)
+
+      page.value = Next
+      await nextTick()
+      resolvePage()
+      await new Promise(r => setTimeout(r))
+      expect(leaves.length).toBe(1)
+      // the v-if placeholder next to the Suspense goes away
+      extra.value = true
+      await nextTick()
+      leaves[0]()
+      await nextTick()
+      // the position is lost, but the page has to be rendered
+      expect(serializeInner(root)).toContain('<div>next</div>')
+    },
+  )
+
   test('out-in: the leaving branch drops its afterLeave once the new branch is in', async () => {
     const mounted = vi.fn()
     const branches: VNode[] = []

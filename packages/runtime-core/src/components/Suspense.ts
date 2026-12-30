@@ -666,14 +666,15 @@ function createSuspenseBoundary(
             // the meantime: the branch is gone, don't bring its DOM back
             if (pendingId === suspense.pendingId && !suspense.isUnmounted) {
               enterDeferred(pendingBranch!)
-              move(
-                pendingBranch!,
-                container,
+              let target =
                 anchor === initialAnchor && !hasUpdatedAnchor
                   ? next(activeBranch!)
-                  : anchor,
-                MoveType.ENTER,
-              )
+                  : anchor
+              // a sibling may have been replaced or removed during the leave
+              if (target && parentNode(target) !== container) {
+                target = null
+              }
+              move(pendingBranch!, container, target, MoveType.ENTER)
               // still behind the ancestor that took the effects: they run
               // when it reveals the branch, not here
               let hidden = false
